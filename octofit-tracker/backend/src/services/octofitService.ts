@@ -86,7 +86,24 @@ export async function createTeam(input: unknown) {
 }
 
 export async function getLeaderboard() {
-  return [];
+  const totals = await Activity.aggregate<{ _id: mongoose.Types.ObjectId; totalPoints: number }>([
+    { $group: { _id: '$team', totalPoints: { $sum: '$points' } } },
+  ]);
+
+  if (totals.length === 0) return [];
+
+  const teamIds = totals.map(({ _id }) => _id);
+  const teams = await Team.find({ _id: { $in: teamIds } }).select('_id name').lean();
+  const teamNames = new Map(teams.map((team) => [team._id.toString(), team.name]));
+
+  return totals
+    .map(({ _id, totalPoints }) => ({
+      teamName: teamNames.get(_id.toString()) ?? '',
+      totalPoints,
+    }))
+    .filter(({ teamName }) => teamName.length > 0)
+    .sort((a, b) => b.totalPoints - a.totalPoints || a.teamName.localeCompare(b.teamName))
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
 }
 
 export async function suggestWorkouts(_userEmail: string) {
