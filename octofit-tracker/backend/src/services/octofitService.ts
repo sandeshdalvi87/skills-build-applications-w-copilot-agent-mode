@@ -106,8 +106,38 @@ export async function getLeaderboard() {
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
 }
 
-export async function suggestWorkouts(_userEmail: string) {
-  return Workout.find().limit(1).lean();
+export async function suggestWorkouts(userEmail: string) {
+  const normalizedEmail = decodeURIComponent(userEmail).trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail }).lean();
+  if (!user) throw httpError(404, 'User not found');
+
+  const recentActivity = await Activity.findOne({ user: user._id })
+    .sort({ occurredAt: -1 })
+    .select('type')
+    .lean();
+
+  const activityFocus = recentActivity?.type === 'strength'
+    ? 'strength'
+    : recentActivity?.type
+      ? 'endurance'
+      : undefined;
+  const focus = activityFocus ?? user.fitnessGoal;
+
+  const workouts = await Workout.find({ focus }).lean();
+  if (workouts.length > 0) {
+    return workouts.map((workout) => ({
+      ...workout,
+      reason: recentActivity
+        ? `Matches your recent ${recentActivity.type} activity and ${focus} focus`
+        : `Matches your ${focus} activity goal`,
+    }));
+  }
+
+  const fallback = await Workout.find().limit(1).lean();
+  return fallback.map((workout) => ({
+    ...workout,
+    reason: `Suggested as an activity option for your ${focus} goal`,
+  }));
 }
 
 export { User };
