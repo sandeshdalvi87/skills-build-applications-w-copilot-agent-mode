@@ -52,8 +52,37 @@ export async function listTeams() {
   return Team.find().lean();
 }
 
-export async function createTeam(_input: unknown) {
-  throw Object.assign(new Error('Team validation is not implemented yet'), { status: 501 });
+export async function createTeam(input: unknown) {
+  if (!input || typeof input !== 'object') {
+    throw httpError(400, 'Team data is required');
+  }
+
+  const { name, mascot, members } = input as Record<string, unknown>;
+  if (typeof name !== 'string' || name.trim().length === 0) {
+    throw httpError(400, 'Team name is required');
+  }
+  if (typeof mascot !== 'string' || mascot.trim().length === 0) {
+    throw httpError(400, 'Team mascot is required');
+  }
+
+  const memberIds = members === undefined ? [] : members;
+  if (!Array.isArray(memberIds) || memberIds.some((memberId) => !isObjectId(memberId))) {
+    throw httpError(400, 'Team members must be valid user IDs');
+  }
+
+  const uniqueMemberIds = [...new Set(memberIds)];
+  if (uniqueMemberIds.length > 0) {
+    const existingMembers = await User.find({ _id: { $in: uniqueMemberIds } }).select('_id').lean();
+    if (existingMembers.length !== uniqueMemberIds.length) {
+      throw httpError(404, 'One or more team members were not found');
+    }
+  }
+
+  return Team.create({
+    name: name.trim(),
+    mascot: mascot.trim(),
+    members: uniqueMemberIds,
+  });
 }
 
 export async function getLeaderboard() {
